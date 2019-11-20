@@ -18,9 +18,107 @@ The ideal workflow for an effort of this type is to change as little code as pos
 
 ### Workflow for Each Routine
 
-We will use the Fortran `iso_c_binding` to call C++ routines from Fortran. For a given routine, 
+We will use the Fortran `iso_c_binding` to call C++ routines from Fortran. Let's start with the routine below:
+
+```fortran
+pure subroutine combine_and_reorder_2str(ncol, nlay, ngpt, tau_abs, tau_rayleigh, tau, ssa, g) &
+  bind(C, name="combine_and_reorder_2str")
+  integer,                             intent(in) :: ncol, nlay, ngpt
+  real(wp), dimension(ngpt,nlay,ncol), intent(in   ) :: tau_abs, tau_rayleigh
+  real(wp), dimension(ncol,nlay,ngpt), intent(inout) :: tau, ssa, g ! inout because components are allocated
+  integer  :: icol, ilay, igpt
+  real(wp) :: t
+
+  do icol = 1, ncol
+    do ilay = 1, nlay
+      do igpt = 1, ngpt
+         t = tau_abs(igpt,ilay,icol) + tau_rayleigh(igpt,ilay,icol)
+         tau(icol,ilay,igpt) = t
+         g  (icol,ilay,igpt) = 0._wp
+         if(t > 2._wp * tiny(t)) then
+           ssa(icol,ilay,igpt) = tau_rayleigh(igpt,ilay,icol) / t
+         else
+           ssa(icol,ilay,igpt) = 0._wp
+         end if
+      end do
+    end do
+  end do
+end subroutine combine_and_reorder_2str
+```
+
+The first step is to create a Fortran interface for this routine:
+
+```fortran
+interface
+  subroutine combine_and_reorder_2str(ncol, nlay, ngpt, tau_abs, tau_rayleigh, tau, ssa, g) &
+                bind(C, name="combine_and_reorder_2str")
+    use iso_c_binding
+    integer    , intent(in   ) :: ncol, nlay, ngpt
+    type(c_ptr), intent(in   ) :: tau_abs, tau_rayleigh
+    type(c_ptr), intent(inout) :: tau, ssa, g
+  end subroutine gator_init_c
+end interface
+```
+
+Then, the C++ routine can be defined as follows:
 
 
+```C++
+typedef double real;
+typedef Kokkos::View<real*      , Kokkos::LayoutRight, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged> > real1d;
+typedef Kokkos::View<real**     , Kokkos::LayoutRight, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged> > real2d;
+typedef Kokkos::View<real***    , Kokkos::LayoutRight, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged> > real3d;
+typedef Kokkos::View<real****   , Kokkos::LayoutRight, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged> > real4d;
+typedef Kokkos::View<real*****  , Kokkos::LayoutRight, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged> > real5d;
+typedef Kokkos::View<real****** , Kokkos::LayoutRight, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged> > real6d;
+typedef Kokkos::View<real*******, Kokkos::LayoutRight, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged> > real7d;
+
+#include <limits>
+
+extern "C" void combine_and_reorder_2str( int ncol, int nlay, int ngpt, real const *tau_abs_ptr , 
+                                          real const *tau_rayleigh_ptr , real *tau_ptr , real *ssa_ptr ,
+                                          real *g_ptr ) {
+  // This replaces the Fortran tiny intrinsic function
+  real realtiny = std::numeric_limits<real>::min();
+
+  // Immediately wrap all pointers in unmanaged Kokkos Views
+  real3d tau_abs     ( tau_abs_ptr      , ncol , nlay , ngpt );
+  real3d tau_rayleigh( tau_rayleigh_ptr , ncol , nlay , ngpt );
+  real3d tau         ( tau_ptr          , ngpt , nlay , ncol );
+  real3d ssa         ( ssa_ptr          , ngpt , nlay , ncol );
+  real3d g           ( g_ptr            , ngpt , nlay , ncol );
+
+  // Function body
+  for (int icol=0; icol < ncol; icol++) {
+    for (int ilay=0; ilay < nlay; ilay++) {
+      for (int igpt=0; igpt < ngpt; igpt++) {
+        real t = tau_abs(icol,ilay,igpt) + tau_rayleigh(icol,ilay,igpt);
+        tau(igpt,ilay,icol) = t;
+        g  (igpt,ilay,icol) = 0;
+        if (t > 2*realtiny) {
+          ssa(igpt,ilay,icol) = tau_rayleigh(icol,ilay,igpt) / t;
+        } else {
+          ssa(igpt,ilay,icol) = 0;
+        }
+      }
+    }
+  }
+}
+```
+
+Some points to explain what's happening above:
+* Make sure the Fortran real types match the C++ types (`double` versus `float`). In this case, `double` will be the default type. This is easiest to handle with a C++ `typedef` like above.
+* Fortran `intent(in)` variables will have a `const` keyword (`double const *varname`). Note that in C++, you read lines from right to left. This means "varname is a pointer to a constant double", or rather, the data pointed to by the pointer does not change in this routine.
+* Fortran `intent(out)` and `intent(inout)` will not have the `const` attribute. In most Fortran implementations, `out` and `inout` intents are handled identically anyway.
+* It's best to immediately wrap the raw pointers in unmanaged Kokkos `View`s. The reason is that we can keep the multi-dimensional array syntax, and we can use Kokkos array bounds checking.
+* `Kokkos::View<real**, Kokkos::LayoutRight, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged> >`
+  * `real**`: The number of asterisks is the number of dimensions
+  * `Kokkos::LayoutRight`: This says that the right index varies the fastest, and it's a contiguous block of memory
+  * `Kokkos::HostSpace`: This is a CPU array, not a GPU array. (We'll GPU port later)
+  * `Kokkos::MemoryTraits<Kokkos::Unmanaged>`: The data is already allocated. This tells Kokkos to simply **wrap** the data in a convenient multi-dimensional syntax rather than mange its allocation, deallocation, and reference counting. 
+* **"But don't you have to transpose data between C and Fortran?"**
+  * In Fortran, it's a contiguous block of memory with the left index varying the fastest. In C++, we're defining this same block of memory as contiguous with the right index varying the fastest.
+  * The only thing you have to make sure is that the index that's varying the fastest is still varying the fastest. Therefore, when we define `LayoutRight` in the `View`, we need to transpose the indices. The main reason for defining `LayoutRight` is because that's what people expect when they read C / C++.
 
 
 
