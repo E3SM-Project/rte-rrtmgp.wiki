@@ -171,5 +171,16 @@ Once the code is giving the right answer with `for` loops, we can then move it t
 
 where the `unpackInidices` functions can be copied from https://github.com/mrnorman/YAKL/blob/master/YAKL.h
 
+# Unit Tests
+
+For routines not covered by the existing testing framework in RRTMGP, we will need to create unit tests for those. In those cases, it's easy to just call the C++ routine from a test driver, meaning we do not need to modify the tested routine at all. Also, it's best to keep test code in a separate directory for unit tests so that we don't clutter the main code directory.
+
+# File Organization
+
+We should try to mimic the file structure of RRTMGP. Therefore, each file in RRTMGP will have a corrosponding `.cpp` and `.h` file. The reason for the header files is to be able to call any of the routines in a test driver in a different directory.
+
+
+
+
 
 
