@@ -121,4 +121,29 @@ Some points to explain what's happening above:
   * The only thing you have to make sure is that the index that's varying the fastest is still varying the fastest. Therefore, when we define `LayoutRight` in the `View`, we need to transpose the indices. The main reason for defining `LayoutRight` is because that's what people expect when they read C / C++.
 * `extern "C"` is required for linking purposes.
 * Once you create the C++ routine and the Fortran interface, you can then call the function exactly the same as you did before from Fortran.
-* As you port higher level routines to C++ that are calling these kernels, you can move the unmanaged Kokkos Views outside the routines and into the higher level, and you can get rid of the `extern "C"` declarations.
+* As you port higher level routines to C++ that are calling these kernels, you can move the unmanaged Kokkos Views outside the routines and into the higher level, and you can get rid of the `extern "C"` declarations as follows:
+
+```C++
+void combine_and_reorder_2str( int ncol, int nlay, int ngpt, real3d const tau_abs , 
+                               real3d const tau_rayleigh , real3d tau , real3d ssa ,
+                               real3d g ) {
+  // This replaces the Fortran tiny intrinsic function
+  real realtiny = std::numeric_limits<real>::min();
+
+  // Function body
+  for (int icol=0; icol < ncol; icol++) {
+    for (int ilay=0; ilay < nlay; ilay++) {
+      for (int igpt=0; igpt < ngpt; igpt++) {
+        real t = tau_abs(icol,ilay,igpt) + tau_rayleigh(icol,ilay,igpt);
+        tau(igpt,ilay,icol) = t;
+        g  (igpt,ilay,icol) = 0;
+        if (t > 2*realtiny) {
+          ssa(igpt,ilay,icol) = tau_rayleigh(icol,ilay,igpt) / t;
+        } else {
+          ssa(igpt,ilay,icol) = 0;
+        }
+      }
+    }
+  }
+}
+```
