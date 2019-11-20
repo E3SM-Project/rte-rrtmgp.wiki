@@ -53,7 +53,7 @@ interface
   subroutine combine_and_reorder_2str(ncol, nlay, ngpt, tau_abs, tau_rayleigh, tau, ssa, g) &
                 bind(C, name="combine_and_reorder_2str")
     use iso_c_binding
-    integer    , intent(in   ) :: ncol, nlay, ngpt
+    c_int      , intent(in   ) :: ncol, nlay, ngpt
     type(c_ptr), intent(in   ) :: tau_abs, tau_rayleigh
     type(c_ptr), intent(inout) :: tau, ssa, g
   end subroutine gator_init_c
@@ -119,6 +119,6 @@ Some points to explain what's happening above:
 * **"But don't you have to transpose data between C and Fortran?"**
   * In Fortran, it's a contiguous block of memory with the left index varying the fastest. In C++, we're defining this same block of memory as contiguous with the right index varying the fastest.
   * The only thing you have to make sure is that the index that's varying the fastest is still varying the fastest. Therefore, when we define `LayoutRight` in the `View`, we need to transpose the indices. The main reason for defining `LayoutRight` is because that's what people expect when they read C / C++.
-
-
-
+* `extern "C"` is required for linking purposes.
+* Once you create the C++ routine and the Fortran interface, you can then call the function exactly the same as you did before from Fortran.
+* As you port higher level routines to C++ that are calling these kernels, you can move the unmanaged Kokkos Views outside the routines and into the higher level, and you can get rid of the `extern "C"` declarations.
