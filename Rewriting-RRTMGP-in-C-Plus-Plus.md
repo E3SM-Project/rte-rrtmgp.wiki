@@ -169,7 +169,7 @@ Once the code is giving the right answer with `for` loops, we can then move it t
   });
 ```
 
-where the `unpackInidices` functions can be copied from https://github.com/mrnorman/YAKL/blob/master/YAKL.h
+where the `unpackInidices` functions can be copied from https://github.com/mrnorman/YAKL/blob/master/YAKL.h , and YAKL_INLINE is replaced with KOKKOS_INLINE.
 
 # Unit Tests
 
