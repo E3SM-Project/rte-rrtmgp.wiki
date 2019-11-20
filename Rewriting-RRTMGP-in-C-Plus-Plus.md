@@ -147,3 +147,29 @@ void combine_and_reorder_2str( int ncol, int nlay, int ngpt, real3d const tau_ab
   }
 }
 ```
+
+Once the code is giving the right answer with `for` loops, we can then move it to `Kokkos::parallel_for` with:
+
+```C++
+  // for (int icol=0; icol < ncol; icol++) {
+  //   for (int ilay=0; ilay < nlay; ilay++) {
+  //     for (int igpt=0; igpt < ngpt; igpt++) {
+  Kokkos::parallel_for( ncol*nlay*ngpt , KOKKOS_LAMBDA (int iGlob) {
+    int icol, ilay, igpt;
+    unpackIndices( iGlob , ncol , nlay , ngpt , icol , ilay , igpt );
+
+    real t = tau_abs(icol,ilay,igpt) + tau_rayleigh(icol,ilay,igpt);
+    tau(igpt,ilay,icol) = t;
+    g  (igpt,ilay,icol) = 0;
+    if (t > 2*realtiny) {
+      ssa(igpt,ilay,icol) = tau_rayleigh(icol,ilay,igpt) / t;
+    } else {
+      ssa(igpt,ilay,icol) = 0;
+    }
+  });
+```
+
+where the `unpackInidices` functions can be copied from https://github.com/mrnorman/YAKL/blob/master/YAKL.h
+
+
+
